@@ -4,7 +4,7 @@
 
 **Version:** 4.0
 **Date:** 20 July 2026
-**Last verified:** 2026-09-23
+**Last verified:** 2026-11-30
 **Supersedes:** v3.0 (July 2026)
 **Status:** Approved for implementation
 **Companion documents:**
@@ -248,6 +248,12 @@ the reason KloudStack managed stacks keep the MU-loader.
 4. Set `ai.operation.name` to a **normalised route**, not a raw URL — `GET /product/{slug}`
    rather than `GET /product/blue-widget` — so Azure Monitor aggregates usefully. Normalisation
    uses the matched rewrite rule and query var, with a filter for overrides.
+5. A REST request is named by the **registered route pattern** WordPress matched, read from
+   `rest_dispatch_request` — `/wp/v2/posts/(?P<id>[\d]+)` becomes `GET /wp/v2/posts/{id}`, named
+   groups keeping their names. Only a genuine REST request (`REST_REQUEST`) is named this way, and
+   only by its first route: a page render that calls `rest_do_request()` internally keeps its own
+   name, and a batch request is `/batch/v1`. A REST request that never reaches a route (no match,
+   or refused before dispatch) is named from its genericised path.
 
 Point 4 matters more than it looks: without it, a site with 10,000 posts produces 10,000
 distinct operation names and every Azure Monitor performance view becomes unusable.

@@ -273,7 +273,14 @@ final class RequestCollector
     private static function matchedRoute(): string
     {
         if (isset($GLOBALS['kloudstack_obs_rest_route']) && is_string($GLOBALS['kloudstack_obs_rest_route'])) {
-            return $GLOBALS['kloudstack_obs_rest_route'];
+            return self::readableRestRoute($GLOBALS['kloudstack_obs_rest_route']);
+        }
+
+        // A REST request that never reached a route (no match, or refused before dispatch) has no
+        // pattern to report. Its rewrite rule is "^wp-json/(.*)?", which would fold every such
+        // request into one meaningless name, so the path is genericised instead.
+        if (defined('REST_REQUEST') && constant('REST_REQUEST')) {
+            return '';
         }
 
         if (isset($GLOBALS['wp']) && is_object($GLOBALS['wp'])) {
@@ -328,6 +335,28 @@ final class RequestCollector
         $rule = trim($rule, '/');
 
         return $rule === '' ? '/' : '/' . $rule;
+    }
+
+    /**
+     * Turn a registered REST route pattern into something readable.
+     *
+     * REST patterns name their segments, as in "/wp/v2/posts/(?P<id>[\d]+)", so a named group
+     * becomes that name: "/wp/v2/posts/{id}". Anything left over is handled as a rewrite rule.
+     */
+    public static function readableRestRoute(string $route): string
+    {
+        // Bounded for the same reason as readableRule(): each pass must shorten the string.
+        for ($pass = 0; $pass < 10; ++$pass) {
+            $named = preg_replace('/\(\?P?<([A-Za-z_]\w*)>[^()]*\)/', '{$1}', $route);
+
+            if (!is_string($named) || $named === $route) {
+                break;
+            }
+
+            $route = $named;
+        }
+
+        return self::readableRule($route);
     }
 
     private static function server(string $key): string

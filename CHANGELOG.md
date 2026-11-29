@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 The telemetry schema is versioned independently — see the functional specification, section 8.
 
+## [Unreleased]
+
+### Fixed
+- **Page views are no longer named after a REST call made while building the page.** The REST
+  route was captured on `rest_pre_dispatch`, which also fires for `rest_do_request()` calls made
+  inside a normal page render. Elementor makes one for its global colours, so on an Elementor site
+  most page views (home, archives, single posts) were reported as
+  `GET /elementor/v1/globals/colors/<id>`. Only a genuine REST request is now named by a route,
+  and only by the first one it matches, so a batch request is `/batch/v1`.
+- **REST requests are named by their registered pattern, not the requested path.**
+  `/wp/v2/posts/9145` is now `GET /wp/v2/posts/{id}`; one site had produced 335 separate post
+  names in a week. Named groups keep their names, and a REST request that never reaches a route
+  falls back to its genericised path rather than a raw one.
+
 ## [2.0.10] - 2026-09-27
 
 ### Fixed

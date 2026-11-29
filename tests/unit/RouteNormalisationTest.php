@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
  * fragments the operation-name dimension.
  *
  * @covers \KloudStack\Observability\Collector\RequestCollector::readableRule
+ * @covers \KloudStack\Observability\Collector\RequestCollector::readableRestRoute
  */
 final class RouteNormalisationTest extends TestCase
 {
@@ -83,5 +84,60 @@ final class RouteNormalisationTest extends TestCase
 
         self::assertLessThan(1.0, microtime(true) - $start, 'Normalisation must be bounded.');
         self::assertSame('', $name);
+    }
+
+    /**
+     * A REST request is named by its registered pattern, never by the requested path.
+     *
+     * Naming by path made "GET /elementor/v1/globals/colors/df81881" and 335 separate
+     * "/wp/v2/posts/<id>" names on one site in a week.
+     *
+     * @dataProvider restRoutes
+     */
+    public function testRestRoutesUseTheirSegmentNames(string $route, string $expected): void
+    {
+        self::assertSame($expected, RequestCollector::readableRestRoute($route));
+    }
+
+    /**
+     * Patterns as core and common plugins register them.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function restRoutes(): array
+    {
+        return [
+            'no parameters'        => ['/wp/v2/posts', '/wp/v2/posts'],
+            'core post by id'      => ['/wp/v2/posts/(?P<id>[\d]+)', '/wp/v2/posts/{id}'],
+            'two named segments'   => [
+                '/wp/v2/posts/(?P<parent>[\d]+)/revisions/(?P<id>[\d]+)',
+                '/wp/v2/posts/{parent}/revisions/{id}',
+            ],
+            'elementor global'     => [
+                '/elementor/v1/globals/colors/(?P<id>[\w\-]+)',
+                '/elementor/v1/globals/colors/{id}',
+            ],
+            'named without P'      => ['/wc/v3/orders/(?<id>[\d]+)', '/wc/v3/orders/{id}'],
+            // A named group with a group inside cannot take its name; it still must not leak regex.
+            'nested inside named'  => [
+                '/wp/v2/templates/(?P<id>([^\/:<>\*\?"\|]+(?:\/[^\/:<>\*\?"\|]+)?)[\/\w%-]+)',
+                '/wp/v2/templates/{x}',
+            ],
+            'root namespace index' => ['/', '/'],
+        ];
+    }
+
+    /**
+     * @dataProvider restRoutes
+     */
+    public function testRestRouteNamesNeverContainRegexSyntax(string $route): void
+    {
+        $name = RequestCollector::readableRestRoute($route);
+
+        self::assertDoesNotMatchRegularExpression(
+            '/[()\[\]|\\\\?$^<>]/',
+            $name,
+            'Operation name "' . $name . '" leaks regex syntax from route "' . $route . '".'
+        );
     }
 }

@@ -186,10 +186,21 @@ final class Plugin
         (new RequestCollector($this->reporter, $this->settings, $privacy))->register();
 
         // REST routes are the authoritative operation name when a request is a REST call.
-        add_filter('rest_pre_dispatch', Guard::wrap(
-            static function ($result, $server, $request) {
-                if (is_object($request) && method_exists($request, 'get_route')) {
-                    $GLOBALS['kloudstack_obs_rest_route'] = (string) $request->get_route();
+        //
+        // rest_dispatch_request is the filter that carries the registered route pattern, such as
+        // "/wp/v2/posts/(?P<id>[\d]+)". The requested path ("/wp/v2/posts/9145") would make every
+        // post its own operation name. Only a genuine REST request is named this way, and only by
+        // its first route: a page render that calls rest_do_request() internally (Elementor does,
+        // for its global colours) must keep its own name, and a batch request is "/batch/v1"
+        // rather than whichever sub-request ran last.
+        add_filter('rest_dispatch_request', Guard::wrap(
+            static function ($result, $request, $route) {
+                if (
+                    defined('REST_REQUEST') && constant('REST_REQUEST')
+                    && !isset($GLOBALS['kloudstack_obs_rest_route'])
+                    && is_string($route)
+                ) {
+                    $GLOBALS['kloudstack_obs_rest_route'] = $route;
                 }
 
                 return $result;
