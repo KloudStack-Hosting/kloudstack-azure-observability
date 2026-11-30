@@ -19,6 +19,9 @@ The telemetry schema is versioned independently — see the functional specifica
   `/wp/v2/posts/9145` is now `GET /wp/v2/posts/{id}`; one site had produced 335 separate post
   names in a week. Named groups keep their names, and a REST request that never reaches a route
   falls back to its genericised path rather than a raw one.
+- **Paged archives no longer leak a regex `?` into their name.** Core's rewrite rule
+  `page/?([0-9]{1,})/?$` produced `GET /page/?{x}`; it is now `GET /page/{x}`, and any name still
+  carrying a `?` is rejected like the rest of regex syntax.
 
 ## [2.0.10] - 2026-09-27
 

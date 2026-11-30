@@ -320,15 +320,16 @@ final class RequestCollector
             $rule = $collapsed;
         }
 
-        // Strip regex anchors and quantifiers that survive at the edges.
-        $rule = str_replace(['?$', '$', '^'], '', $rule);
+        // Strip regex anchors and quantifiers that survive at the edges, and make optional slashes
+        // plain ones: core's "page/?([0-9]{1,})/?$" otherwise names itself "/page/?{x}".
+        $rule = str_replace(['/?', '?$', '$', '^'], ['/', '', '', ''], $rule);
 
         // Collapse runs of adjacent placeholders: "{x}{x}" reads as one unknown segment, not two.
         $rule = (string) preg_replace('/(\{x\})+/', '{x}', $rule);
 
         // Anything still carrying regex punctuation is not usable as a name. Better to report a
         // generic route than a malformed one that fragments the operation-name dimension.
-        if (preg_match('/[()\[\]|\\\\]/', $rule) === 1) {
+        if (preg_match('/[()\[\]|\\\\?]/', $rule) === 1) {
             return '';
         }
 

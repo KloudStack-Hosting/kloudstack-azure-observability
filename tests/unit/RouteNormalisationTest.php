@@ -42,6 +42,9 @@ final class RouteNormalisationTest extends TestCase
             'date archive'                    => ['([0-9]{4})/([0-9]{1,2})/([^/]+)/?$', '/{x}/{x}/{x}'],
             'category'                        => ['category/(.+?)/?$', '/category/{x}'],
             'woocommerce product'             => ['shop/(.+?)/?$', '/shop/{x}'],
+            // Live as "GET /page/?{x}": the optional slash before the group leaked its "?".
+            'paged home'                      => ['page/?([0-9]{1,})/?$', '/page/{x}'],
+            'paged category'                  => ['category/(.+?)/page/?([0-9]{1,})/?$', '/category/{x}/page/{x}'],
             'no groups'                       => ['sitemap\.xml$', ''],
             'trailing slash only'             => ['/?$', '/'],
         ];
