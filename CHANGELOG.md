@@ -22,6 +22,11 @@ The telemetry schema is versioned independently — see the functional specifica
 - **Paged archives no longer leak a regex `?` into their name.** Core's rewrite rule
   `page/?([0-9]{1,})/?$` produced `GET /page/?{x}`; it is now `GET /page/{x}`, and any name still
   carrying a `?` is rejected like the rest of regex syntax.
+- **`wp_cache_hit` now reports W3 Total Cache's object cache instead of `unknown`.** W3 Total
+  Cache keeps its hit counters private, so its drop-in had nothing to read. They are now read
+  through W3 Total Cache's own `w3tc_usage_statistics_of_request` action, which is how its
+  statistics module collects them. A site with W3 Total Cache's object cache switched off still
+  reports `unknown`.
 
 ## [2.0.10] - 2026-09-27
 

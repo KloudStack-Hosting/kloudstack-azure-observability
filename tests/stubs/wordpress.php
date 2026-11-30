@@ -262,6 +262,25 @@ if (!function_exists('add_action')) {
     }
 }
 
+if (!function_exists('has_action')) {
+    function has_action(string $hook): bool
+    {
+        return !empty(WPStubs::$actions[$hook]);
+    }
+}
+
+if (!function_exists('do_action')) {
+    /**
+     * @param mixed ...$args
+     */
+    function do_action(string $hook, ...$args): void
+    {
+        foreach (WPStubs::$actions[$hook] ?? [] as $callback) {
+            $callback(...$args);
+        }
+    }
+}
+
 if (!function_exists('esc_url')) {
     function esc_url(string $url): string
     {

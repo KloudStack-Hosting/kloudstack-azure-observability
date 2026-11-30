@@ -151,6 +151,68 @@ final class WordPressContextTest extends TestCase
     }
 
     /**
+     * W3 Total Cache's drop-in has no public counters; its usage-statistics action reports them.
+     * The listeners below call counter_add() exactly as W3 Total Cache 2.11.1's do, including the
+     * page cache and database listeners that share the action.
+     *
+     * @dataProvider w3tcCounts
+     */
+    public function testW3TotalCacheCountsComeFromItsStatisticsAction(int $total, int $hits, string $expected): void
+    {
+        WPStubs::$usingExtObjectCache = true;
+        $GLOBALS['wp_object_cache']   = new \stdClass();
+
+        add_action('w3tc_usage_statistics_of_request', static function ($storage): void {
+            $storage->counter_add('php_requests_pagecache_hit', 1);
+        });
+        add_action('w3tc_usage_statistics_of_request', static function ($storage) use ($total, $hits): void {
+            $storage->counter_add('objectcache_get_total', $total);
+            $storage->counter_add('objectcache_get_hits', $hits);
+            $storage->counter_add('objectcache_time_ms', 12);
+        });
+
+        self::assertSame($expected, $this->context()->runtimeDimensions()['wp_cache_hit']);
+    }
+
+    /**
+     * @return array<string, array{int, int, string}>
+     */
+    public static function w3tcCounts(): array
+    {
+        return [
+            'mostly hits'   => [100, 90, 'true'],
+            'mostly misses' => [100, 10, 'false'],
+            'no activity'   => [0, 0, 'unknown'],
+        ];
+    }
+
+    public function testW3TotalCacheWithItsObjectCacheOffIsUnknown(): void
+    {
+        // The page cache still listens on the action; with no object cache listener there are no
+        // object cache counters to report.
+        WPStubs::$usingExtObjectCache = true;
+        $GLOBALS['wp_object_cache']   = new \stdClass();
+
+        add_action('w3tc_usage_statistics_of_request', static function ($storage): void {
+            $storage->counter_add('php_requests_pagecache_hit', 1);
+        });
+
+        self::assertSame('unknown', $this->context()->runtimeDimensions()['wp_cache_hit']);
+    }
+
+    public function testAFailingStatisticsListenerLeavesTheStateUnknown(): void
+    {
+        WPStubs::$usingExtObjectCache = true;
+        $GLOBALS['wp_object_cache']   = new \stdClass();
+
+        add_action('w3tc_usage_statistics_of_request', static function ($storage): void {
+            $storage->counter_set('something_new', 1);
+        });
+
+        self::assertSame('unknown', $this->context()->runtimeDimensions()['wp_cache_hit']);
+    }
+
+    /**
      * @dataProvider requestContexts
      *
      * @param array<string, bool> $constants

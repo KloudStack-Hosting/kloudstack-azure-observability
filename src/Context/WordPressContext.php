@@ -271,17 +271,74 @@ final class WordPressContext
 
         $cache = $GLOBALS['wp_object_cache'];
 
-        if (!isset($cache->cache_hits, $cache->cache_misses)) {
-            return 'unknown';
-        }
+        if (isset($cache->cache_hits, $cache->cache_misses)) {
+            $hits   = (int) $cache->cache_hits;
+            $misses = (int) $cache->cache_misses;
+        } else {
+            $counts = self::w3tcObjectCacheCounts();
 
-        $hits   = (int) $cache->cache_hits;
-        $misses = (int) $cache->cache_misses;
+            if ($counts === null) {
+                return 'unknown';
+            }
+
+            [$hits, $misses] = $counts;
+        }
 
         if ($hits + $misses === 0) {
             return 'unknown';
         }
 
         return Envelope::dimension($hits > $misses);
+    }
+
+    /**
+     * Object cache hits and misses from W3 Total Cache, or null when it is not reporting them.
+     *
+     * W3 Total Cache keeps its counters private, so its drop-in has no cache_hits property to read.
+     * It hands them over through its own "w3tc_usage_statistics_of_request" action instead: every
+     * listener on that action calls counter_add() on the object it is given and does nothing else.
+     * Firing the action with a collector of our own reads them without touching W3 Total Cache's
+     * internals or its statistics store.
+     *
+     * The listeners are another plugin's code. If one fails, the cache state is "unknown" — it must
+     * not cost the request its telemetry.
+     *
+     * @return array{int, int}|null
+     */
+    private static function w3tcObjectCacheCounts(): ?array
+    {
+        if (!function_exists('has_action') || !has_action('w3tc_usage_statistics_of_request')) {
+            return null;
+        }
+
+        $collector = new class {
+            /** @var array<string, int> */
+            public $counters = [];
+
+            /**
+             * Named by W3 Total Cache's storage contract.
+             *
+             * @param mixed $value
+             */
+            // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps
+            public function counter_add(string $key, $value): void
+            {
+                $this->counters[$key] = ($this->counters[$key] ?? 0) + (int) $value;
+            }
+        };
+
+        try {
+            do_action('w3tc_usage_statistics_of_request', $collector);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        if (!isset($collector->counters['objectcache_get_total'], $collector->counters['objectcache_get_hits'])) {
+            return null;
+        }
+
+        $hits = $collector->counters['objectcache_get_hits'];
+
+        return [$hits, max(0, $collector->counters['objectcache_get_total'] - $hits)];
     }
 }

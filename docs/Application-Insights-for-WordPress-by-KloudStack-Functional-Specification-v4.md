@@ -4,7 +4,7 @@
 
 **Version:** 4.0
 **Date:** 20 July 2026
-**Last verified:** 2026-11-30
+**Last verified:** 2026-12-01
 **Supersedes:** v3.0 (July 2026)
 **Status:** Approved for implementation
 **Companion documents:**
@@ -405,7 +405,7 @@ Present on all server-side telemetry:
 | `wp_user_logged_in` | `true` \| `false` | Never the identity |
 | `wp_memory_peak_mb` | `48.2` | `memory_get_peak_usage` |
 | `wp_query_count` | `112` | `$wpdb->num_queries` |
-| `wp_cache_hit` | `true` \| `false` \| `unknown` | Object cache, where detectable |
+| `wp_cache_hit` | `true` \| `false` \| `unknown` | Persistent object cache: `true` when the request had more hits than misses. Read from the drop-in's `cache_hits`/`cache_misses`, or for W3 Total Cache (whose counters are private) from its `w3tc_usage_statistics_of_request` action. `unknown` when there is no persistent object cache or no counts |
 | `azure_environment` | `app-service` \| `container-apps` \| `aks` \| `vm` \| `unknown` | §8.2 |
 | `azure_site_name` | `mysite` | `WEBSITE_SITE_NAME` |
 | `azure_slot` | `production` \| `staging` | `WEBSITE_SLOT_NAME` |
