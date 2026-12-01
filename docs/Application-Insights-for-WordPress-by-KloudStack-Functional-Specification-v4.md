@@ -247,13 +247,21 @@ the reason KloudStack managed stacks keep the MU-loader.
    `ai.operation.id` onto browser telemetry.
 4. Set `ai.operation.name` to a **normalised route**, not a raw URL — `GET /product/{slug}`
    rather than `GET /product/blue-widget` — so Azure Monitor aggregates usefully. Normalisation
-   uses the matched rewrite rule and query var, with a filter for overrides.
+   uses the matched rewrite rule, and each of its segments is named by the query var it fills
+   (from the rule's query template, `index.php?year=$matches[1]&…`): a date permalink is
+   `GET /{year}/{monthnum}/{day}/{name}`, a page `GET /{pagename}`. A segment with no query var
+   is `{x}`, and an optional trailing part such as a post's page number is left out. There is no
+   override filter.
 5. A REST request is named by the **registered route pattern** WordPress matched, read from
    `rest_dispatch_request` — `/wp/v2/posts/(?P<id>[\d]+)` becomes `GET /wp/v2/posts/{id}`, named
    groups keeping their names. Only a genuine REST request (`REST_REQUEST`) is named this way, and
    only by its first route: a page render that calls `rest_do_request()` internally keeps its own
    name, and a batch request is `/batch/v1`. A REST request that never reaches a route (no match,
    or refused before dispatch) is named from its genericised path.
+6. A front-end request WordPress answered as not found (`$wp_query->is_404`) is named
+   `GET (not found)`, whichever rewrite rule its path happened to fit. Scanner probes such as
+   `/.env` fit the page rule; named by it, they filed hundreds of slow 404 renders under a real
+   route and made every page look slow.
 
 Point 4 matters more than it looks: without it, a site with 10,000 posts produces 10,000
 distinct operation names and every Azure Monitor performance view becomes unusable.

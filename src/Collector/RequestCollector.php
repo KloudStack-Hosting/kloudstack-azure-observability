@@ -58,6 +58,17 @@ final class RequestCollector
         '#/kloudstack/v1/#',
     ];
 
+    /**
+     * The route name for a page WordPress answered as not found.
+     *
+     * A 404 matches whichever rewrite rule its path happens to fit — a request for "/.env" fits
+     * the page rule — so naming it by that rule files scanner traffic under a real route. On one
+     * site 170 of the 179 requests named "GET /{x}" were 404s from scanners, each a full themed
+     * page render, and they made every page look slow. One name of their own keeps the routes
+     * honest and makes that traffic visible as what it is.
+     */
+    public const NOT_FOUND = '(not found)';
+
     /** @var Reporter */
     private $reporter;
 
@@ -115,7 +126,7 @@ final class RequestCollector
         $status     = self::responseCode();
         $durationMs = (microtime(true) - $this->startTime) * 1000;
 
-        $name = Correlation::operationName($method, $path, self::matchedRoute());
+        $name = self::routeName($method, $path);
 
         // Passed as a tag rather than a dimension: ai.location.ip is what Azure's Users,
         // Sessions and Location views read. It is already anonymised by Privacy.
@@ -287,11 +298,87 @@ final class RequestCollector
             $wp = $GLOBALS['wp'];
 
             if (isset($wp->matched_rule) && is_string($wp->matched_rule) && $wp->matched_rule !== '') {
-                return self::readableRule($wp->matched_rule);
+                return self::readableRule($wp->matched_rule, self::ruleSegmentNames($wp->matched_rule));
             }
         }
 
         return '';
+    }
+
+    /**
+     * The operation name for the request that is finishing, from what WordPress decided about it.
+     */
+    public static function routeName(string $method, string $path): string
+    {
+        if (self::isNotFound()) {
+            return strtoupper($method) . ' ' . self::NOT_FOUND;
+        }
+
+        return Correlation::operationName($method, $path, self::matchedRoute());
+    }
+
+    /**
+     * Whether WordPress answered this front-end request as not found.
+     *
+     * Read from the main query's is_404 property rather than is_404(), which raises a "doing it
+     * wrong" notice when the query never ran — as it does not when a request dies early.
+     */
+    private static function isNotFound(): bool
+    {
+        if (defined('REST_REQUEST') && constant('REST_REQUEST')) {
+            return false;
+        }
+
+        return isset($GLOBALS['wp_query']) && is_object($GLOBALS['wp_query'])
+            && isset($GLOBALS['wp_query']->is_404) && $GLOBALS['wp_query']->is_404 === true;
+    }
+
+    /**
+     * What each capture group in a rewrite rule stands for, by group number.
+     *
+     * Every rule maps to a query template such as
+     * "index.php?year=$matches[1]&monthnum=$matches[2]", which names its groups for us. The rules
+     * are already loaded by the time a request finishes, so this costs no query.
+     *
+     * @return array<int, string>
+     */
+    private static function ruleSegmentNames(string $rule): array
+    {
+        if (!isset($GLOBALS['wp_rewrite']) || !is_object($GLOBALS['wp_rewrite'])) {
+            return [];
+        }
+
+        $rewrite = $GLOBALS['wp_rewrite'];
+
+        if (!method_exists($rewrite, 'wp_rewrite_rules')) {
+            return [];
+        }
+
+        $rules = $rewrite->wp_rewrite_rules();
+
+        if (!is_array($rules) || !isset($rules[$rule]) || !is_string($rules[$rule])) {
+            return [];
+        }
+
+        return self::segmentNames($rules[$rule]);
+    }
+
+    /**
+     * Group numbers and names from a rewrite rule's query template.
+     *
+     * @return array<int, string>
+     */
+    public static function segmentNames(string $queryTemplate): array
+    {
+        preg_match_all('/[?&]([A-Za-z_][\w-]*)=\$matches\[(\d+)\]/', $queryTemplate, $found, PREG_SET_ORDER);
+
+        $names = [];
+
+        foreach ($found as $match) {
+            $names[(int) $match[2]] = $match[1];
+        }
+
+        return $names;
     }
 
     /**
@@ -305,13 +392,31 @@ final class RequestCollector
      * groups such as "(?:/([0-9]+))?" — it consumes the inner group and leaves the outer closing
      * ")?" stranded. A live site produced the operation name "GET /{x}{x})?" that way, which is
      * both meaningless and leaks regex syntax into Azure Monitor.
+     *
+     * Groups whose meaning is known — from the rule's query template, see segmentNames() — take
+     * that name, so a date permalink reads "/{year}/{monthnum}/{day}/{name}" rather than
+     * "/{x}/{x}/{x}/{x}". An optional trailing part, such as the page number on a post, is dropped:
+     * the name describes the route, not which of its variants was requested.
+     *
+     * @param array<int, string> $names Capture group number => name.
      */
-    public static function readableRule(string $rule): string
+    public static function readableRule(string $rule, array $names = []): string
     {
+        if ($names !== []) {
+            $rule = self::nameGroups($rule, $names);
+        }
+
         // Collapse innermost groups repeatedly until none remain. Bounded because each pass must
         // shorten the string, and a malformed rule must not spin.
         for ($pass = 0; $pass < 10; ++$pass) {
-            $collapsed = preg_replace('/\((?:\?[:=!][^()]*|[^()]*)\)(?:\{[\d,]+\}|[*+?])?/', '{x}', $rule);
+            $collapsed = preg_replace(
+                [
+                    '/\(\?:[^()]*\)\?/',
+                    '/\((?:\?[:=!][^()]*|[^()]*)\)(?:\{[\d,]+\}|[*+?])?/',
+                ],
+                ['', '{x}'],
+                $rule
+            );
 
             if (!is_string($collapsed) || $collapsed === $rule) {
                 break;
@@ -336,6 +441,68 @@ final class RequestCollector
         $rule = trim($rule, '/');
 
         return $rule === '' ? '/' : '/' . $rule;
+    }
+
+    /**
+     * Replace each named capture group, with any quantifier after it, by "{name}".
+     *
+     * Capture groups are numbered by their opening parenthesis, skipping escaped ones, those
+     * inside a character class and non-capturing "(?" groups — the numbering $matches[n] uses.
+     * When a named group sits inside another named group, the outer one wins.
+     *
+     * @param array<int, string> $names
+     */
+    private static function nameGroups(string $rule, array $names): string
+    {
+        $spans  = [];
+        $open   = [];
+        $number = 0;
+        $length = strlen($rule);
+
+        for ($i = 0; $i < $length; ++$i) {
+            $char = $rule[$i];
+
+            if ($char === '\\') {
+                ++$i;
+            } elseif ($char === '[') {
+                // Skip the class: a parenthesis inside "[^()]" is not a group.
+                for (++$i; $i < $length && $rule[$i] !== ']'; ++$i) {
+                    if ($rule[$i] === '\\') {
+                        ++$i;
+                    }
+                }
+            } elseif ($char === '(') {
+                $open[] = [$i, ($rule[$i + 1] ?? '') === '?' ? 0 : ++$number];
+            } elseif ($char === ')' && $open !== []) {
+                [$start, $group] = array_pop($open);
+
+                if ($group > 0 && isset($names[$group])) {
+                    $end = $i + 1;
+
+                    if (preg_match('/\G(?:\{[\d,]+\}|[*+?])/', $rule, $quantifier, 0, $end) === 1) {
+                        $end += strlen($quantifier[0]);
+                    }
+
+                    $spans[$start] = [$end, $names[$group]];
+                }
+            }
+        }
+
+        ksort($spans);
+
+        $named = '';
+        $from  = 0;
+
+        foreach ($spans as $start => [$end, $name]) {
+            if ($start < $from) {
+                continue;
+            }
+
+            $named .= substr($rule, $from, $start - $from) . '{' . $name . '}';
+            $from   = $end;
+        }
+
+        return $named . substr($rule, $from);
     }
 
     /**

@@ -17,6 +17,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @covers \KloudStack\Observability\Collector\RequestCollector::readableRule
  * @covers \KloudStack\Observability\Collector\RequestCollector::readableRestRoute
+ * @covers \KloudStack\Observability\Collector\RequestCollector::segmentNames
  */
 final class RouteNormalisationTest extends TestCase
 {
@@ -128,6 +129,72 @@ final class RouteNormalisationTest extends TestCase
             ],
             'root namespace index' => ['/', '/'],
         ];
+    }
+
+    /**
+     * Rewrite rules take their segment names from the rule's own query template.
+     *
+     * @dataProvider namedRewriteRules
+     */
+    public function testRewriteRulesUseTheirQueryVarNames(string $rule, string $template, string $expected): void
+    {
+        self::assertSame($expected, RequestCollector::readableRule($rule, RequestCollector::segmentNames($template)));
+    }
+
+    /**
+     * Rule => query template pairs as WordPress core and WooCommerce generate them.
+     *
+     * @return array<string, array{string, string, string}>
+     */
+    public static function namedRewriteRules(): array
+    {
+        return [
+            // The optional page number is a variant of the route, not part of its name.
+            'page'                 => [
+                '(.?.+?)(?:/([0-9]+))?/?$',
+                'index.php?pagename=$matches[1]&page=$matches[2]',
+                '/{pagename}',
+            ],
+            'date permalink'       => [
+                '([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})/([^/]+)(?:/([0-9]+))?/?$',
+                'index.php?year=$matches[1]&monthnum=$matches[2]&day=$matches[3]&name=$matches[4]&page=$matches[5]',
+                '/{year}/{monthnum}/{day}/{name}',
+            ],
+            'paged category'       => [
+                'category/(.+?)/page/?([0-9]{1,})/?$',
+                'index.php?category_name=$matches[1]&paged=$matches[2]',
+                '/category/{category_name}/page/{paged}',
+            ],
+            // An alternation is unreadable as regex but perfectly readable once named.
+            'category feed'        => [
+                'category/(.+?)/(feed|rdf|rss|rss2|atom)/?$',
+                'index.php?category_name=$matches[1]&feed=$matches[2]',
+                '/category/{category_name}/{feed}',
+            ],
+            'paged home'           => ['page/?([0-9]{1,})/?$', 'index.php?&paged=$matches[1]', '/page/{paged}'],
+            'woocommerce product'  => ['product/([^/]+)/?$', 'index.php?product=$matches[1]', '/product/{product}'],
+            // A parenthesis inside a character class is not a group and must not shift numbering.
+            'class with parens'    => [
+                'shop/([^()/]+)/([0-9]+)/?$',
+                'index.php?product_cat=$matches[1]&paged=$matches[2]',
+                '/shop/{product_cat}/{paged}',
+            ],
+            'unnamed group stays'  => [
+                'tag/([^/]+)/([^/]+)/?$',
+                'index.php?tag=$matches[1]',
+                '/tag/{tag}/{x}',
+            ],
+        ];
+    }
+
+    /**
+     * @dataProvider namedRewriteRules
+     */
+    public function testNamedRewriteRulesNeverContainRegexSyntax(string $rule, string $template): void
+    {
+        $name = RequestCollector::readableRule($rule, RequestCollector::segmentNames($template));
+
+        self::assertDoesNotMatchRegularExpression('/[()\[\]|\\\\?$^<>]/', $name);
     }
 
     /**

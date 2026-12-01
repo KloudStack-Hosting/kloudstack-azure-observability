@@ -28,6 +28,17 @@ The telemetry schema is versioned independently — see the functional specifica
   statistics module collects them. A site with W3 Total Cache's object cache switched off still
   reports `unknown`.
 
+### Changed
+- **Page and archive routes name their segments.** Each segment of a rewrite rule is now named by
+  the query var it fills, read from the rule's own query template: `GET /{x}/{x}/{x}/{x}` is
+  `GET /{year}/{monthnum}/{day}/{name}` and `GET /{x}` is `GET /{pagename}`. An optional trailing
+  part, such as a post's page number, is left out of the name. Operation names change, so
+  "Slowest routes" history before this release lists the same routes under their old names.
+- **Not-found pages have one operation name, `GET (not found)`.** A 404 was named by whichever
+  rewrite rule its path happened to fit, so scanner probes for files like `/.env` were filed
+  under the page route. On one site 170 of the 179 requests named `GET /{x}` were such 404s,
+  each a full page render, and they made the site's pages look slow.
+
 ## [2.0.10] - 2026-09-27
 
 ### Fixed
