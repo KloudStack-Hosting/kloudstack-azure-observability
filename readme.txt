@@ -4,7 +4,7 @@ Tags: application insights, azure, monitoring, observability, telemetry
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.0.10
+Stable tag: 2.0.11
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -137,6 +137,22 @@ manually in settings.
 
 == Changelog ==
 
+= 2.0.11 =
+* On Elementor sites, page views are no longer reported under the name of a request Elementor
+  makes while building the page (GET /elementor/v1/globals/colors/...). Each page view is named
+  after the page itself.
+* REST API requests are named by their route rather than the exact address, so
+  /wp/v2/posts/9145 is reported as GET /wp/v2/posts/{id} instead of one name per post.
+* Pages and archives now name each part of their address by what it holds:
+  GET /{year}/{monthnum}/{day}/{name} rather than GET /{x}/{x}/{x}/{x}, and GET /{pagename}
+  rather than GET /{x}. Paged archives no longer show as GET /page/?{x}.
+* Every not-found page is reported as GET (not found). Bots probing for files such as /.env
+  were being counted as normal page views, making a site's pages look slower than they are.
+* The object cache hit field (wp_cache_hit) now reports W3 Total Cache's object cache, which
+  previously always read "unknown".
+* Request names change with this release, so history from before it lists the same pages under
+  their old names.
+
 = 2.0.10 =
 * Telemetry can no longer stay suspended indefinitely. When sends to Azure are slow or failing,
   the plugin pauses them for five minutes so they cannot tie up your PHP workers. Ending that pause
@@ -230,6 +246,12 @@ manually in settings.
 * Initial public release.
 
 == Upgrade Notice ==
+
+= 2.0.11 =
+Clearer request names. Pages and archives are now named by what each part of the address holds,
+such as GET /{year}/{monthnum}/{day}/{name}, and every not-found page is GET (not found). Because
+the names change, request history from before this update lists the same pages under their old
+names.
 
 = 2.0.10 =
 Recommended for everyone. Fixes telemetry that could stay suspended indefinitely after a short

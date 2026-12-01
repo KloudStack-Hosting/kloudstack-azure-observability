@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 The telemetry schema is versioned independently — see the functional specification, section 8.
 
-## [Unreleased]
+## [2.0.11] - 2026-12-01
 
 ### Fixed
 - **Page views are no longer named after a REST call made while building the page.** The REST
